@@ -21,7 +21,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 
 from antelligence.harness.core import Artifact, Task, TaskAdapter
-from antelligence.harness.verifiers import Verifier
+from antelligence.harness.verifiers import Verifier, extract_json_object
 
 CANONICAL_LABELS: Tuple[str, ...] = (
     "bug",
@@ -263,10 +263,11 @@ class CuratedRealTriageAdapter:
     def parse_output(self, task: Task, raw: str, *, tool: str = "maker") -> Artifact:
         src = _task_source_text(task)
         res = self.verifier.verify_deterministic(raw, source_text=src)
-        try:
-            obj = json.loads(raw) if isinstance(raw, str) else dict(raw)
-        except Exception:
-            obj = {}
+        if isinstance(raw, str):
+            parsed, _ = extract_json_object(raw)
+            obj = parsed or {}
+        else:
+            obj = dict(raw)
         return Artifact(
             task_id=task.id,
             tool=tool,

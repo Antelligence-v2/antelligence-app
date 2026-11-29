@@ -157,6 +157,34 @@ def model_family(model_name: str) -> str:
     return low.split("-", 1)[0] if "-" in low else low
 
 
+def extract_json_object(raw: str) -> Tuple[Optional[Dict[str, Any]], str]:
+    """Parse a JSON object from raw text, tolerating fenced blocks or surrounding prose."""
+    text = raw.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL).strip()
+    try:
+        obj = json.loads(text)
+        return (obj, "") if isinstance(obj, dict) else (None, "json_root_not_object")
+    except json.JSONDecodeError as first_exc:
+        fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", raw, flags=re.DOTALL)
+        if fence:
+            try:
+                obj = json.loads(fence.group(1))
+                return (obj, "") if isinstance(obj, dict) else (None, "json_root_not_object")
+            except json.JSONDecodeError:
+                pass
+        decoder = json.JSONDecoder()
+        for idx, ch in enumerate(raw):
+            if ch == "{":
+                try:
+                    obj, _ = decoder.raw_decode(raw[idx:])
+                    if isinstance(obj, dict):
+                        return obj, ""
+                except json.JSONDecodeError:
+                    continue
+        return None, f"invalid_json: {first_exc.msg}"
+
+
 def check_json_schema(
     raw_or_obj: Any,
     required_keys: Sequence[str] = ("label", "confidence", "evidence_span", "rationale"),
@@ -164,13 +192,9 @@ def check_json_schema(
 ) -> Tuple[bool, Optional[Dict[str, Any]], str]:
     """Validate JSON object structure and required keys."""
     if isinstance(raw_or_obj, str):
-        text = raw_or_obj.strip()
-        if text.startswith("```"):
-            text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL).strip()
-        try:
-            obj = json.loads(text)
-        except json.JSONDecodeError as exc:
-            return False, None, f"invalid_json: {exc.msg}"
+        obj, err = extract_json_object(raw_or_obj)
+        if obj is None:
+            return False, None, err
     elif isinstance(raw_or_obj, Mapping):
         obj = dict(raw_or_obj)
     else:

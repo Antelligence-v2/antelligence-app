@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from antelligence.harness.core import Artifact, Task, ToolRegistry, ToolSpec
 from antelligence.harness.graph import ExecutionGraph
-from antelligence.providers.base import ProviderError
+from antelligence.providers.base import ProviderError, ProviderTruncated
 
 MAX_LOCAL_WORKERS = 4
 
@@ -78,6 +78,19 @@ async def run_graph(tasks: Sequence[Task], graph: ExecutionGraph, registry: Tool
                 return await box.run(spec, task, deps)
             async with sem:
                 return await box.run(spec, task, deps)
+        except ProviderTruncated as exc:  # honest failed step preserving token/latency bill
+            return Artifact(
+                task.id,
+                spec.name,
+                answer=None,
+                format_ok=False,
+                tokens_in=exc.prompt_tokens,
+                tokens_out=exc.completion_tokens,
+                latency_s=exc.elapsed_s,
+                calls=1,
+                error=f"{type(exc).__name__}: {exc}",
+                payload={"truncated": True, "finish_reason": exc.finish_reason},
+            )
         except ProviderError as exc:  # an honest failed step; anything else is a bug and propagates
             return Artifact(task.id, spec.name, answer=None, format_ok=False, calls=1,
                             error=f"{type(exc).__name__}: {exc}")

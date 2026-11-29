@@ -85,6 +85,17 @@ def test_verifier_catches_100_percent_synthetic_phantom_spans_and_sandbox():
     res = verifier.verify_deterministic(json.dumps(valid), source_text=source)
     assert res.ok and res.strict_ok and res.lenient_ok
 
+    # Fenced / prose-wrapped JSON parses without relaxing phantom-span check
+    wrapped = f"Here is the classification:\n```json\n{json.dumps(valid)}\n```\nDone."
+    res_wrapped = verifier.verify_deterministic(wrapped, source_text=source)
+    assert res_wrapped.ok and res_wrapped.strict_ok
+    from antelligence.harness.adapters import CuratedRealTriageAdapter
+    parsed_art = CuratedRealTriageAdapter().parse_output(
+        Task(id="wrap-1", kind="gh_issue_triage", payload={"title": "Crash", "body": source}),
+        wrapped,
+    )
+    assert parsed_art.format_ok and parsed_art.answer == "bug"
+
     # AST sandbox: refuses dangerous code, executes safe math in python -I -S
     assert not run_sandbox("import os\nprint(os.getcwd())").ok
     assert not run_sandbox("print((1).__class__)").ok

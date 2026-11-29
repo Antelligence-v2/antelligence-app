@@ -10,7 +10,7 @@ import pytest
 from antelligence.harness.core import Artifact, Task, ToolRegistry, ToolSpec
 from antelligence.harness.graph import ExecutionGraph
 from antelligence.harness.scheduler import MAX_LOCAL_WORKERS, run_graph
-from antelligence.providers.base import ProviderError
+from antelligence.providers.base import ProviderError, ProviderTruncated
 
 
 def test_at_most_m_local_model_swaps_on_conditional_dag():
@@ -113,3 +113,29 @@ def test_provider_error_recorded_honestly_without_crashing():
 def test_workers_bounds_checked():
     with pytest.raises(ValueError, match="workers must be"):
         asyncio.run(run_graph([], ExecutionGraph(), ToolRegistry(), workers=5))
+
+
+def test_provider_truncated_preserves_honest_token_bill():
+    tasks = [Task(id="t1")]
+
+    async def trunc_fn(task: Task, deps: Mapping[str, Artifact]) -> Artifact:
+        raise ProviderTruncated(
+            "generation did not finish normally (length)",
+            model="m1",
+            prompt_tokens=42,
+            completion_tokens=256,
+            finish_reason="length",
+            elapsed_s=0.125,
+        )
+
+    reg = ToolRegistry([ToolSpec(name="maker", run=trunc_fn, model_key="m1", local=False)])
+    graph = ExecutionGraph().add("maker")
+    res = asyncio.run(run_graph(tasks, graph, reg))
+    art = res.artifacts["t1"]["maker"]
+    assert art.format_ok is False
+    assert art.calls == 1
+    assert art.tokens_in == 42
+    assert art.tokens_out == 256
+    assert art.tokens == 298
+    assert art.latency_s == 0.125
+    assert art.payload.get("truncated") is True
