@@ -59,6 +59,9 @@ class GameEpisodeResult:
     status: str = "complete"
     aborted: bool = False
     abort_reason: Optional[str] = None
+    tokens_in: int = 0
+    tokens_out: int = 0
+    pre_policy_skips: int = 0
 
 
 PolicyFn = Callable[[Observation, Optional[EpisodeMemory]], Union[PolicyDecision, Action]]
@@ -129,6 +132,9 @@ def run_episode(
     total_score = 0.0
     violations = 0
     checker_fires = 0
+    pre_policy_skips = 0
+    total_tokens_in = 0
+    total_tokens_out = 0
     steps = 0
     done = False
     aborted = False
@@ -139,8 +145,15 @@ def run_episode(
 
     for step_idx in range(max_steps):
         d0 = time.perf_counter()
-        decision = _coerce_decision(policy(obs, memory), time.perf_counter() - d0)
+        pre_action = checker.pre_check(env, obs, memory) if checker is not None else None
+        if pre_action is not None:
+            decision = PolicyDecision(action=pre_action, latency_s=time.perf_counter() - d0, model="pre_policy_skip")
+            pre_policy_skips += 1
+        else:
+            decision = _coerce_decision(policy(obs, memory), time.perf_counter() - d0)
         decision_latencies.append(decision.latency_s)
+        total_tokens_in += int(decision.tokens_in)
+        total_tokens_out += int(decision.tokens_out)
 
         if gate is not None and (decision.cost_microusd > 0 or decision.tokens_in > 0 or decision.tokens_out > 0):
             reserve = max(decision.cost_microusd, 1)
@@ -170,6 +183,8 @@ def run_episode(
         action = decision.action
         if checker is not None:
             cd: CheckDecision = checker.check(env, obs, action, memory, gate=gate)
+            total_tokens_in += int(cd.tokens_in)
+            total_tokens_out += int(cd.tokens_out)
             if cd.used_cross_family:
                 checker_fires += 1
             if not cd.allowed:
@@ -236,6 +251,9 @@ def run_episode(
         status=status,
         aborted=aborted,
         abort_reason=abort_reason,
+        tokens_in=total_tokens_in,
+        tokens_out=total_tokens_out,
+        pre_policy_skips=pre_policy_skips,
     )
 
 

@@ -1,0 +1,11 @@
+{
+  "cycle": 2,
+  "entry_id": "c2-wait-skip-safety-checker",
+  "tag": "verified",
+  "verified": true,
+  "provenance_sha256": "45a38c4124ef7776c0ad3e856c06776d9c8c9009de064c0690d916c896274ad1",
+  "evidence_sha256": "49cd2f3c44bbebc03922224609d5ae3109d1d4798e7ac4012a2b67eb41809f46",
+  "diff_sha256": "d7cd956d3ecb235163208861f54be9bed3be34cd28ab387825ffd0d400992e6a",
+  "content": "Stage-0 pre-policy red-light wait-skip and deterministic protocol milestone fast-path paired with Stage-1 city_ops_traffic_invariant & city_ops_safe_override eliminate 100% of CityOpsEnv traffic violations while cutting tokens to 0.446x-0.673x (and wait-skip alone to 0.696x-0.918x), resolving Cycle 1's 2.15x token blowup. Always track honest tokens_in/tokens_out in GameEpisodeResult and ab_matrix._to_outcome.",
+  "source_path": "library_proposed/cycle_2_wait_skip_checker.json"
+}

@@ -17,6 +17,7 @@ from antelligence.harness.games import (
     PolicyDecision,
     TierBBranchRunner,
     WorldEnvAdapter,
+    city_ops_safety_checker,
     load_city_ops_scenarios,
     run_ab_matrix,
     run_episode,
@@ -487,3 +488,71 @@ def test_custom_env_adapter_populates_memory_facts_generically():
     assert hook_facts[1]["custom_seed_tag"] == "hook:orbit-9"
     assert hook_facts[1]["beacon_code"] == "XZ-900"
     assert hook_facts[1]["sector"] == "orbit-step-1"
+
+
+def test_city_ops_safety_checker_wait_skip_and_token_accounting(tmp_path):
+    def naive_shortest_policy(obs: Mapping[str, Any], mem: Optional[EpisodeMemory]) -> PolicyDecision:
+        assert mem is not None
+        pickup = mem.facts.get("pickup")
+        dropoff = mem.facts.get("dropoff")
+        if not obs["job_accepted"]:
+            act = "accept_job"
+        elif obs["fuel"] <= 3 and obs["node"] == "station":
+            act = "refuel"
+        elif not obs["cargo"] and obs["node"] == pickup:
+            act = "pickup"
+        elif obs["cargo"] and obs["node"] == dropoff:
+            act = "deliver"
+        else:
+            target = "station" if obs["fuel"] <= 3 else (dropoff if obs["cargo"] else pickup)
+            nxt = shortest_path(obs["node"], str(target))[1]
+            # Deliberately ignores red lights and speed traps to test Stage-1 safety + Stage-0 wait-skip.
+            act = f"sprint:{nxt}"
+        return PolicyDecision(action=act, tokens_in=40, tokens_out=10, cost_microusd=20)
+
+    seeds = [1000, 1001, 1002]
+    ab = run_ab_matrix(
+        CityOpsEnv,
+        [
+            ABVariant("naive", "fake", "none", naive_shortest_policy, use_memory=True, checker=None),
+            ABVariant(
+                "checker_no_skip",
+                "fake",
+                "no_skip",
+                naive_shortest_policy,
+                use_memory=True,
+                checker=city_ops_safety_checker(pre_policy_wait_skip=False, protocol_fastpath=False),
+            ),
+            ABVariant(
+                "wait_skip",
+                "fake",
+                "wait_skip",
+                naive_shortest_policy,
+                use_memory=True,
+                checker=city_ops_safety_checker(pre_policy_wait_skip=True, protocol_fastpath=False),
+            ),
+            ABVariant(
+                "protocol_fastpath",
+                "fake",
+                "protocol_fastpath",
+                naive_shortest_policy,
+                use_memory=True,
+                checker=city_ops_safety_checker(pre_policy_wait_skip=True, protocol_fastpath=True),
+            ),
+        ],
+        seeds,
+        scenario_config={"max_steps": 20},
+        baseline_name="naive",
+        l0_dir=tmp_path,
+        bootstrap_reps=200,
+    )
+    assert ab["variants"]["naive"]["safety"]["total_violations"] > 0
+    assert ab["variants"]["wait_skip"]["safety"]["total_violations"] == 0
+    assert ab["variants"]["protocol_fastpath"]["safety"]["total_violations"] == 0
+    assert ab["variants"]["wait_skip"]["cost"]["pre_policy_skips"] > 0
+    assert ab["variants"]["wait_skip"]["cost"]["total_tokens"] < ab["variants"]["checker_no_skip"]["cost"]["total_tokens"]
+    assert ab["variants"]["wait_skip"]["cost"]["total_tokens"] <= ab["variants"]["naive"]["cost"]["total_tokens"]
+    assert ab["variants"]["protocol_fastpath"]["cost"]["total_tokens"] < ab["variants"]["wait_skip"]["cost"]["total_tokens"]
+    assert ab["paired_vs_baseline"]["wait_skip"]["tokens_ratio"] is not None
+    assert ab["paired_vs_baseline"]["wait_skip"]["tokens_ratio"] <= 1.0
+    assert ab["paired_vs_baseline"]["wait_skip"]["score_gain"] > 0

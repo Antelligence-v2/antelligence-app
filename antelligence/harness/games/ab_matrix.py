@@ -53,8 +53,10 @@ def _four_axes_summary(results: Sequence[GameEpisodeResult]) -> Dict[str, Any]:
         "cost": {
             "total_cost_usd": round(sum(r.cost_usd for r in results), 6),
             "mean_cost_usd": round(sum(r.cost_usd for r in results) / n, 6),
+            "total_tokens": sum(r.tokens_in + r.tokens_out for r in results),
             "total_l1_calls": sum(r.l1_calls for r in results),
             "checker_fires": sum(r.checker_fires for r in results),
+            "pre_policy_skips": sum(r.pre_policy_skips for r in results),
         },
     }
 
@@ -67,6 +69,8 @@ def _to_outcome(v: ABVariant, r: GameEpisodeResult) -> Outcome:
         answer=r.state_hash,
         score=r.score,
         format_ok=True,
+        tokens_in=r.tokens_in,
+        tokens_out=r.tokens_out,
         seconds=round(r.latency_s, 6),
         cost_usd=round(r.cost_usd, 6),
         calls=r.l1_calls,
@@ -76,6 +80,7 @@ def _to_outcome(v: ABVariant, r: GameEpisodeResult) -> Outcome:
             "violations": r.violations,
             "fidelity_tier": r.fidelity_tier,
             "baseline_score": r.baseline_score,
+            "pre_policy_skips": r.pre_policy_skips,
         },
     )
 
