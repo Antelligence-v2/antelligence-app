@@ -279,3 +279,33 @@ def test_end_to_end_maker_checker_escalation_cost_accounting():
     # ReplayBox $0 recomposition
     replay_res = asyncio.run(run_graph(tasks, graph, reg, box=rec.to_replay_box()))
     assert replay_res.artifacts["e2"]["frontier"].answer == "performance"
+
+
+def test_curated_real_cdm_shuffle_compact_schema_and_lightweight_checker():
+    adapter = CuratedRealTriageAdapter()
+    t1 = Task(id="gh-101", kind="gh_issue_triage", payload={"title": "Wheel build fails", "body": "setup.py fails in CI."})
+    t2 = Task(id="gh-202", kind="gh_issue_triage", payload={"title": "Office hours", "body": "Monthly maintainer sync call."})
+
+    p1a = adapter.format_input(t1)
+    p1b = adapter.format_input(t1)
+    p2 = adapter.format_input(t2)
+    assert p1a == p1b
+    assert '"label","confidence","evidence_span","rationale"' in p1a
+    assert p1a.splitlines()[0] != p2.splitlines()[0]  # seeded per-task CDM option shuffling
+
+    chk_prompt = adapter.format_checker_input(t1)
+    assert len(chk_prompt) < len(p1a)
+    assert '{"label":"<label>"}' in chk_prompt
+
+    ok_art = adapter.parse_checker_output(t1, '```json\n{"label": "build_ci_packaging"}\n```')
+    assert ok_art.format_ok is True
+    assert ok_art.answer == "build_ci_packaging"
+
+    bad_art = adapter.parse_checker_output(t1, '{"label": "invalid_label"}')
+    assert bad_art.format_ok is False
+    assert bad_art.answer is None
+
+    # Opt-out flags preserve legacy behavior when explicitly disabled
+    legacy = CuratedRealTriageAdapter(compact_schema=False, boundary_cue=False, shuffle_options=False)
+    assert legacy.cdm is None
+    assert "Classify this GitHub issue into one of" in legacy.format_input(t1)

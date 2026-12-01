@@ -21,6 +21,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 
 from antelligence.harness.core import Artifact, Task, TaskAdapter
+from antelligence.harness.policy import CDMGateError, CDMWrapper
 from antelligence.harness.verifiers import Verifier, extract_json_object
 
 CANONICAL_LABELS: Tuple[str, ...] = (
@@ -249,15 +250,84 @@ class TFIDFBaseline:
 class CuratedRealTriageAdapter:
     """``TaskAdapter`` for GitHub Issue Triage (K=8 closed labels + verbatim evidence span)."""
 
-    def __init__(self, labels: Sequence[str] = CANONICAL_LABELS, *, min_span_len: int = 12) -> None:
+    def __init__(
+        self,
+        labels: Sequence[str] = CANONICAL_LABELS,
+        *,
+        min_span_len: int = 12,
+        compact_schema: bool = True,
+        boundary_cue: bool = False,
+        shuffle_options: bool = True,
+        cdm_seed: int = 2026,
+    ) -> None:
         self.labels = tuple(labels)
+        self.compact_schema = compact_schema
+        self.boundary_cue = boundary_cue
+        self.shuffle_options = shuffle_options
+        self.cdm_seed = cdm_seed
+        self.cdm: Optional[CDMWrapper] = None
+        if shuffle_options:
+            try:
+                self.cdm = CDMWrapper(self.labels, seed=cdm_seed)
+            except CDMGateError:
+                self.cdm = None
         self.verifier = Verifier(allowed_labels=self.labels, min_span_len=min_span_len)
+        self.checker_verifier = Verifier(allowed_labels=self.labels, required_keys=("label",))
+
+    def _ordered_labels(self, task: Task) -> Tuple[str, ...]:
+        if self.cdm is not None:
+            return self.cdm.shuffled_options(task.id)
+        return self.labels
 
     def format_input(self, task: Task) -> str:
+        labels_list = list(self._ordered_labels(task))
+        if not self.compact_schema:
+            return (
+                f"Classify this GitHub issue into one of {labels_list} and quote a verbatim "
+                f"evidence_span (>=12 chars) from the text.\n\nTitle: {task.payload.get('title', '')}\n"
+                f"Body: {task.payload.get('body', '')}"
+            )
+        cue = (
+            " Disambiguation: build_ci_packaging=CI/build/wheels/deps/lockfiles; "
+            "other=governance/schedule/repo-admin (not usage questions)."
+            if self.boundary_cue
+            else ""
+        )
         return (
-            f"Classify this GitHub issue into one of {list(self.labels)} and quote a verbatim "
-            f"evidence_span (>=12 chars) from the text.\n\nTitle: {task.payload.get('title', '')}\n"
+            f'Return JSON {{"label","confidence","evidence_span","rationale"}}. '
+            f"label in {labels_list}; evidence_span=verbatim substring (>=12 chars).{cue}\n\n"
+            f"Title: {task.payload.get('title', '')}\n"
             f"Body: {task.payload.get('body', '')}"
+        )
+
+    def format_checker_input(self, task: Task) -> str:
+        """Compact label-only prompt for independent cross-family Checker verification."""
+        labels_list = list(self._ordered_labels(task))
+        return (
+            f'Classify into one label in {labels_list}. Return JSON {{"label":"<label>"}} only.\n\n'
+            f"Title: {task.payload.get('title', '')}\n"
+            f"Body: {task.payload.get('body', '')}"
+        )
+
+    def parse_checker_output(self, task: Task, raw: Any, *, tool: str = "checker_llm") -> Artifact:
+        """Parse and strictly validate closed-label JSON from a cross-family Checker."""
+        if isinstance(raw, str):
+            parsed, _ = extract_json_object(raw)
+            obj = parsed or {}
+        else:
+            obj = dict(raw)
+        res = self.checker_verifier.verify_deterministic(raw if isinstance(raw, str) else obj)
+        return Artifact(
+            task_id=task.id,
+            tool=tool,
+            answer=obj.get("label") if res.ok else None,
+            format_ok=res.ok,
+            error=";".join(res.reasons) if res.reasons else None,
+            payload={
+                **(obj if isinstance(obj, dict) else {}),
+                "strict_ok": res.ok,
+                "lenient_ok": res.ok,
+            },
         )
 
     def parse_output(self, task: Task, raw: str, *, tool: str = "maker") -> Artifact:
