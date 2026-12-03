@@ -30,13 +30,15 @@ export function Page({ children, className }: { children: ReactNode; className?:
  * Header in the landing page's style: the colony photograph under a dark fade,
  * a widely tracked eyebrow and a thin uppercase title. Always dark, in both themes.
  */
-export function PhotoHeader({ eyebrow, title, description, actions, top, className }: {
+export function PhotoHeader({ eyebrow, title, description, actions, top, compact, className }: {
   eyebrow?: ReactNode;
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   /** Breadcrumb or back link, pinned to the top-left. */
   top?: ReactNode;
+  /** Shorter band with a smaller title, for pages whose content should lead. */
+  compact?: boolean;
   className?: string;
 }) {
   return (
@@ -44,10 +46,10 @@ export function PhotoHeader({ eyebrow, title, description, actions, top, classNa
       <img src={`${import.meta.env.BASE_URL}ant-frontpage.jpg`} alt="" decoding="async" className="absolute inset-0 size-full object-cover object-[40%_62%]" />
       <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/50 to-black/30" />
       {top && <div className="absolute left-6 top-5 text-xs text-white/60 md:left-10 [&_a:hover]:text-white">{top}</div>}
-      <div className="relative flex flex-wrap items-end justify-between gap-4 px-6 pb-8 pt-20 md:px-10 md:pt-28">
+      <div className={cn("relative flex flex-wrap items-end justify-between gap-4 px-6 md:px-10", compact ? "pb-6 pt-14 md:pt-16" : "pb-8 pt-20 md:pt-28")}>
         <div className="min-w-0 space-y-3">
           {eyebrow && <p className="text-2xs uppercase tracking-[0.28em] text-white/60">{eyebrow}</p>}
-          <h1 className="text-3xl font-extralight uppercase tracking-[0.18em] md:text-5xl">{title}</h1>
+          <h1 className={cn("font-extralight uppercase tracking-[0.18em]", compact ? "text-2xl md:text-4xl" : "text-3xl md:text-5xl")}>{title}</h1>
           {description && <p className="max-w-2xl text-sm leading-relaxed text-white/75">{description}</p>}
         </div>
         {actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>}

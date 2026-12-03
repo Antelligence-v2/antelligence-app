@@ -5,90 +5,132 @@ import type { World } from "@/api/engine";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Page, PhotoHeader } from "@/design/PageHeader";
 import { ErrorState } from "@/design/States";
-import { armLabel, humanize, worldMeta } from "@/features/worlds/meta";
+import { hasPreview, humanize, optionLabel, worldMeta } from "@/features/worlds/meta";
+import { WorldPreview } from "@/features/worlds/WorldPreview";
 import { PRIMARY_NAV } from "@/shell/nav";
 
-function WorldCard({ world, index }: { world: World; index: number }) {
-  const meta = worldMeta(world.name);
+function Metric({ world }: { world: World }) {
   const Direction = world.lower_is_better ? ArrowDown : ArrowUp;
+  return (
+    <span className="inline-flex items-center gap-1">
+      <Direction className="size-3 text-primary" aria-label={world.lower_is_better ? "lower is better" : "higher is better"} />
+      {worldMeta(world.name).goal ?? world.metric_label ?? humanize(world.primary_metric)}
+    </span>
+  );
+}
+
+function FeaturedCard({ world }: { world: World }) {
+  const meta = worldMeta(world.name);
+  const agents = world.options?.agent_type?.allowed.map(optionLabel) ?? [];
   return (
     <Link
       to={`/w/${world.name}`}
-      className="surface-edge group relative flex flex-col gap-5 rounded-xl border bg-card p-5 transition-[border-color,background-color,transform] duration-base ease-out-expo hover:-translate-y-0.5 hover:border-foreground/15 hover:bg-surface-2"
+      className="surface-edge group relative flex flex-col overflow-hidden rounded-2xl border bg-card transition-[border-color,transform] duration-base ease-out-expo hover:-translate-y-0.5 hover:border-primary/40"
     >
-      <div className="flex items-start justify-between gap-3">
-        <span className="numeric font-mono text-2xs text-muted-foreground">{String(index + 1).padStart(2, "0")}</span>
-        <meta.icon className="size-4 text-muted-foreground transition-colors group-hover:text-primary" />
-      </div>
-      <div className="space-y-2">
-        <h2 className="flex items-center gap-2 text-lg font-light uppercase tracking-[0.14em]">
-          {meta.title}
-          <ArrowRight className="size-4 -translate-x-1 opacity-0 transition-[opacity,transform] duration-base group-hover:translate-x-0 group-hover:opacity-100" />
-        </h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">{world.description}</p>
-      </div>
-      <div className="mt-auto flex flex-wrap gap-1.5">
-        {world.arms.map((arm) => (
-          <span key={arm} className="rounded-md border bg-background/40 px-1.5 py-0.5 text-2xs text-muted-foreground">
-            {armLabel(arm)}
+      <div className="relative aspect-[16/9] overflow-hidden">
+        <WorldPreview world={world.name} />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
+        <div className="absolute inset-x-5 bottom-4 flex items-end justify-between gap-3 text-white">
+          <h2 className="flex items-center gap-2.5 text-xl font-light uppercase tracking-[0.16em]">
+            <meta.icon className="size-4 text-white/70" />
+            {meta.title}
+          </h2>
+          <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3.5 text-xs font-medium backdrop-blur transition-colors group-hover:bg-primary group-hover:text-primary-foreground group-hover:border-transparent">
+            Launch <ArrowRight className="size-3.5" />
           </span>
-        ))}
+        </div>
       </div>
-      <dl className="grid grid-cols-2 gap-3 border-t pt-4 text-xs">
-        <div className="space-y-0.5">
-          <dt className="flex items-center gap-1 text-muted-foreground">
-            Primary metric
-            <Direction className="size-3" aria-label={world.lower_is_better ? "lower is better" : "higher is better"} />
-          </dt>
-          <dd className="font-medium leading-snug">{world.metric_label ?? humanize(world.primary_metric)}</dd>
-        </div>
-        <div className="space-y-0.5">
-          <dt className="text-muted-foreground">Seeded cases</dt>
-          <dd className="numeric font-medium">{world.default_cases.length}</dd>
-        </div>
-      </dl>
+      <div className="flex flex-1 flex-col gap-4 p-5">
+        <p className="text-sm leading-relaxed text-muted-foreground">{meta.tagline || world.description}</p>
+        <dl className="mt-auto grid grid-cols-3 gap-3 border-t pt-4 text-xs">
+          <div className="space-y-1">
+            <dt className="text-2xs uppercase tracking-[0.14em] text-muted-foreground">Goal</dt>
+            <dd className="font-medium leading-snug"><Metric world={world} /></dd>
+          </div>
+          <div className="space-y-1">
+            <dt className="text-2xs uppercase tracking-[0.14em] text-muted-foreground">Modes</dt>
+            <dd className="numeric font-medium">{world.arms.length}</dd>
+          </div>
+          <div className="space-y-1">
+            <dt className="text-2xs uppercase tracking-[0.14em] text-muted-foreground">Agents</dt>
+            <dd className="font-medium leading-snug">{agents.length ? agents.join(" · ") : "Rule-based"}</dd>
+          </div>
+        </dl>
+      </div>
     </Link>
   );
 }
 
-function CardSkeleton() {
+function BenchmarkRow({ world }: { world: World }) {
+  const meta = worldMeta(world.name);
   return (
-    <div className="flex flex-col gap-5 rounded-xl border bg-card p-5">
-      <Skeleton className="size-9 rounded-lg" />
-      <div className="space-y-2">
-        <Skeleton className="h-4 w-24" />
-        <Skeleton className="h-3 w-full" />
-        <Skeleton className="h-3 w-4/5" />
+    <Link
+      to={`/w/${world.name}`}
+      className="surface-edge group flex items-center gap-4 rounded-xl border bg-card px-5 py-4 transition-colors hover:border-foreground/15 hover:bg-surface-2"
+    >
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-background/40">
+        <meta.icon className="size-4 text-muted-foreground transition-colors group-hover:text-primary" />
+      </span>
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p className="text-sm font-medium">{meta.title}</p>
+        <p className="truncate text-xs text-muted-foreground">{meta.tagline || world.description}</p>
       </div>
-      <div className="flex gap-1.5">
-        <Skeleton className="h-5 w-16" />
-        <Skeleton className="h-5 w-20" />
-      </div>
-      <Skeleton className="h-10 w-full" />
-    </div>
+      <span className="hidden text-xs text-muted-foreground sm:block"><Metric world={world} /></span>
+      <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+    </Link>
   );
+}
+
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return <h2 className="text-2xs uppercase tracking-[0.24em] text-muted-foreground">{children}</h2>;
 }
 
 export default function Worlds() {
   const worlds = useWorlds();
   const research = PRIMARY_NAV.find((item) => item.to === "/research");
+  const featured = worlds.data?.filter((w) => hasPreview(w.name)) ?? [];
+  const benchmarks = worlds.data?.filter((w) => !hasPreview(w.name)) ?? [];
 
   return (
     <Page>
       <PhotoHeader
+        compact
         eyebrow="Antelligence engine"
         title="Worlds"
-        description="Every world runs on one kernel: agents see only local views, coordinate through typed expiring signals, and a model-free verifier owns outcomes. Every run is hash-chained and replayable."
+        description="Pick a world, choose how the agents think, and launch. Every run is seeded, verified and replayable."
       />
 
       {worlds.isError ? (
         <ErrorState error={worlds.error} onRetry={() => void worlds.refetch()} />
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {worlds.isPending
-            ? Array.from({ length: 3 }, (_, i) => <CardSkeleton key={i} />)
-            : worlds.data.map((world, i) => <WorldCard key={world.name} world={world} index={i} />)}
+      ) : worlds.isPending ? (
+        <div className="grid gap-5 md:grid-cols-2">
+          {Array.from({ length: 2 }, (_, i) => (
+            <div key={i} className="overflow-hidden rounded-2xl border bg-card">
+              <Skeleton className="aspect-[16/9] w-full rounded-none" />
+              <div className="space-y-3 p-5">
+                <Skeleton className="h-3 w-full" />
+                <Skeleton className="h-3 w-3/5" />
+              </div>
+            </div>
+          ))}
         </div>
+      ) : (
+        <>
+          <section className="space-y-3">
+            <SectionLabel>Simulations</SectionLabel>
+            <div className="grid gap-5 md:grid-cols-2">
+              {featured.map((world) => <FeaturedCard key={world.name} world={world} />)}
+            </div>
+          </section>
+          {benchmarks.length > 0 && (
+            <section className="space-y-3">
+              <SectionLabel>Research benchmarks</SectionLabel>
+              <div className="grid gap-3 md:grid-cols-2">
+                {benchmarks.map((world) => <BenchmarkRow key={world.name} world={world} />)}
+              </div>
+            </section>
+          )}
+        </>
       )}
 
       {research && (
