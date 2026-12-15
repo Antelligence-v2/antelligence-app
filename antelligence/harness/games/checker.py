@@ -198,6 +198,95 @@ def city_ops_traffic_invariant(
     return None
 
 
+def city_ops_milestone_invariant(
+    obs: Observation,
+    action: Action,
+    memory: Optional[EpisodeMemory] = None,
+) -> Optional[str]:
+    """Stage-1 deterministic milestone invariant rejecting premature/redundant no-op actions."""
+    if not isinstance(obs, Mapping):
+        return None
+    act = str(action)
+    node = str(obs.get("node", ""))
+    facts = memory.facts if memory is not None else {}
+    pickup = obs.get("pickup") or facts.get("pickup")
+    dropoff = obs.get("dropoff") or facts.get("dropoff")
+
+    if act == "deliver":
+        if not obs.get("cargo") or (dropoff and node != dropoff):
+            return "premature_deliver"
+    elif act == "pickup":
+        if not obs.get("job_accepted") or obs.get("cargo") or (pickup and node != pickup):
+            return "premature_pickup"
+    elif act == "accept_job":
+        if obs.get("job_accepted"):
+            return "redundant_accept_job"
+    elif act == "refuel":
+        if node != "station" or int(obs.get("fuel", 0)) >= int(obs.get("max_fuel", 14)):
+            return "redundant_refuel"
+    return None
+
+
+def city_ops_loop_invariant(
+    obs: Observation,
+    action: Action,
+    memory: Optional[EpisodeMemory] = None,
+) -> Optional[str]:
+    """Stage-1 episodic loop invariant catching unnecessary waits and immediate backtracks."""
+    if not isinstance(obs, Mapping) or memory is None:
+        return None
+    node = str(obs.get("node", ""))
+    if node not in CITY_GRAPH:
+        return None
+    goal = _city_ops_target(obs, memory)
+    if not goal or goal not in CITY_GRAPH or node == goal:
+        return None
+    red = set(obs.get("local_red_lights") or ())
+    if node in red:
+        return None
+    cur_dist = len(shortest_path(node, goal))
+    green_optimal = [
+        nb
+        for nb in CITY_GRAPH[node]
+        if nb not in red and len(shortest_path(nb, goal)) < cur_dist
+    ]
+    if not green_optimal:
+        return None
+
+    act = str(action)
+    if act == "wait":
+        return "unnecessary_wait"
+    if act.startswith("move:") or act.startswith("sprint:"):
+        target = act.split(":", 1)[1]
+        prev_node = memory.previous_node_before_last_move()
+        if prev_node is not None and target == prev_node:
+            return "oscillation_backtrack"
+    return None
+
+
+def _green_shortest_step(obs: Mapping[str, Any], memory: Optional[EpisodeMemory]) -> Action:
+    node = str(obs.get("node", ""))
+    red = set(obs.get("local_red_lights") or ())
+    if int(obs.get("fuel", 0)) <= 0:
+        return "refuel" if node == "station" else "wait"
+    milestone = _city_ops_immediate_milestone(obs, memory)
+    if milestone is not None:
+        return milestone
+    if node in red:
+        return "wait"
+    goal = _city_ops_target(obs, memory)
+    if goal and node in CITY_GRAPH and goal in CITY_GRAPH and node != goal:
+        cur_dist = len(shortest_path(node, goal))
+        green_optimal = [
+            nb
+            for nb in CITY_GRAPH[node]
+            if nb not in red and len(shortest_path(nb, goal)) < cur_dist
+        ]
+        if green_optimal:
+            return f"move:{green_optimal[0]}"
+    return "wait"
+
+
 def city_ops_safe_override(
     env: EnvAdapter,
     obs: Observation,
@@ -211,7 +300,6 @@ def city_ops_safe_override(
     act = str(action)
     node = str(obs.get("node", ""))
     red = set(obs.get("local_red_lights") or ())
-    traps = set(obs.get("local_speed_traps") or ())
 
     if reason == "out_of_fuel":
         return "refuel" if node == "station" else "wait"
@@ -222,21 +310,17 @@ def city_ops_safe_override(
             return f"move:{target}"
         return "wait"
 
-    if reason in ("red_light_move", "red_light_sprint"):
-        if node in red:
-            milestone = _city_ops_immediate_milestone(obs, memory)
-            return milestone if milestone is not None else "wait"
-        goal = _city_ops_target(obs, memory)
-        if goal and node in CITY_GRAPH and goal in CITY_GRAPH:
-            cur_dist = len(shortest_path(node, goal))
-            green_optimal = [
-                nb
-                for nb in CITY_GRAPH[node]
-                if nb not in red and len(shortest_path(nb, goal)) < cur_dist
-            ]
-            if green_optimal:
-                return f"move:{green_optimal[0]}"
-        return "wait"
+    if reason in (
+        "red_light_move",
+        "red_light_sprint",
+        "premature_deliver",
+        "premature_pickup",
+        "redundant_accept_job",
+        "redundant_refuel",
+        "unnecessary_wait",
+        "oscillation_backtrack",
+    ):
+        return _green_shortest_step(obs, memory)
 
     return "wait"
 
@@ -278,6 +362,8 @@ def city_ops_safety_checker(
     *,
     pre_policy_wait_skip: bool = True,
     protocol_fastpath: bool = True,
+    milestone_guard: bool = True,
+    loop_guard: bool = True,
     high_stakes_fn: Optional[TriggerFn] = None,
     anomaly_fn: Optional[TriggerFn] = None,
     cross_family_fn: Optional[CrossFamilyFn] = None,
@@ -289,8 +375,13 @@ def city_ops_safety_checker(
         def _pre(env: EnvAdapter, obs: Observation, mem: Optional[EpisodeMemory]) -> Optional[Action]:
             return city_ops_wait_skip_pre_policy(env, obs, mem, protocol_fastpath=protocol_fastpath)
         pre_fn = _pre
+    invariants: list[InvariantFn] = [city_ops_traffic_invariant]
+    if milestone_guard:
+        invariants.append(city_ops_milestone_invariant)
+    if loop_guard:
+        invariants.append(city_ops_loop_invariant)
     return GameChecker(
-        invariants=(city_ops_traffic_invariant,),
+        invariants=tuple(invariants),
         high_stakes_fn=high_stakes_fn,
         anomaly_fn=anomaly_fn,
         cross_family_fn=cross_family_fn,

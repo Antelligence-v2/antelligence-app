@@ -556,3 +556,55 @@ def test_city_ops_safety_checker_wait_skip_and_token_accounting(tmp_path):
     assert ab["paired_vs_baseline"]["wait_skip"]["tokens_ratio"] is not None
     assert ab["paired_vs_baseline"]["wait_skip"]["tokens_ratio"] <= 1.0
     assert ab["paired_vs_baseline"]["wait_skip"]["score_gain"] > 0
+
+
+def test_city_ops_milestone_and_loop_invariants_break_noop_stalls(tmp_path):
+    from antelligence.harness.games import city_ops_loop_invariant, city_ops_milestone_invariant
+
+    # Unit checks for milestone & loop invariants
+    mem = EpisodeMemory(facts={"pickup": "market", "dropoff": "uptown"})
+    obs_mid = {
+        "step": 2,
+        "node": "midtown",
+        "neighbors": ["depot", "docks", "uptown", "market"],
+        "fuel": 10,
+        "max_fuel": 14,
+        "cargo": True,
+        "job_accepted": True,
+        "local_red_lights": [],
+        "local_speed_traps": [],
+    }
+    assert city_ops_milestone_invariant(obs_mid, "deliver", mem) == "premature_deliver"
+    assert city_ops_milestone_invariant(obs_mid, "pickup", mem) == "premature_pickup"
+    assert city_ops_milestone_invariant(obs_mid, "accept_job", mem) == "redundant_accept_job"
+    assert city_ops_milestone_invariant(obs_mid, "refuel", mem) == "redundant_refuel"
+    assert city_ops_loop_invariant(obs_mid, "wait", mem) == "unnecessary_wait"
+
+    # Simulate backtrack: depot -> midtown -> depot
+    mem.record_step(0, {"node": "depot"}, "accept_job", reward=4.0, done=False, state_hash="h0")
+    mem.record_step(1, obs_mid, "move:midtown", reward=-1.0, done=False, state_hash="h1")
+    assert city_ops_loop_invariant(obs_mid, "move:depot", mem) == "oscillation_backtrack"
+    assert city_ops_loop_invariant(obs_mid, "move:uptown", mem) is None
+
+    # End-to-end episode with a policy that tries premature pickup/deliver & unnecessary waits
+    def confused_policy(obs: Mapping[str, Any], m: Optional[EpisodeMemory]) -> PolicyDecision:
+        if not obs["job_accepted"]:
+            return PolicyDecision(action="accept_job", tokens_in=20, tokens_out=4)
+        if obs["step"] % 2 == 1:
+            return PolicyDecision(action="wait", tokens_in=20, tokens_out=4)
+        return PolicyDecision(action="deliver" if obs["cargo"] else "pickup", tokens_in=20, tokens_out=4)
+
+    res = run_episode(
+        CityOpsEnv(),
+        confused_policy,
+        seed=1000,
+        config={"max_steps": 30},
+        max_steps=30,
+        use_memory=True,
+        checker=city_ops_safety_checker(),
+        l0_path=tmp_path / "milestone_loop.jsonl",
+    )
+    assert res.done is True
+    assert res.violations == 0
+    assert res.score >= 100.0
+    assert res.steps <= 12

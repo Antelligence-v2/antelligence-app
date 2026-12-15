@@ -1,0 +1,11 @@
+{
+  "cycle": 4,
+  "entry_id": "c4-milestone-loop-checker",
+  "tag": "verified",
+  "verified": true,
+  "provenance_sha256": "bb7a2652ea27f93422ec8efef90bef40c8ae93d7009ae0f35ac8c024156fa4f2",
+  "l0_audit_sha256": "42759c93fdee70790a479f437c4822e93fd3980aaea1aaa241146b9ce6ce36b6",
+  "diff_sha256": "37057fcd2b8e8e87cd2ad5d13bbb0af3e29cca722d3d36d1c0e1248e43f2f680",
+  "content": "CityOpsEnv Stage-1 milestone & episodic loop guards (city_ops_milestone_invariant + city_ops_loop_invariant + EpisodeMemory.previous_node_before_last_move): catching premature deliver/pickup/accept_job/refuel no-ops and unnecessary waits/backtracks eliminates -3.0 no-op loops, lifts weekly_val Week 3 terse score from -55.4/-63.2 to 105.6/125.6 (matching S) and std score from 59.8/39.2 to 104.4/122.0 with 0 violations at 0.25x-0.44x tokens.",
+  "source_path": "library_proposed/cycle_4_milestone_loop_checker.json"
+}

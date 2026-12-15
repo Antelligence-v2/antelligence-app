@@ -92,6 +92,27 @@ class EpisodeMemory:
             }
         )
 
+    def last_node(self) -> Optional[str]:
+        """Return the node observed immediately before the most recent transition, if any."""
+        if not self.verified_history:
+            return None
+        last_obs = self.verified_history[-1].get("obs")
+        if isinstance(last_obs, Mapping) and last_obs.get("node") is not None:
+            return str(last_obs["node"])
+        return None
+
+    def previous_node_before_last_move(self) -> Optional[str]:
+        """If the latest verified step was a move/sprint, return the node moved from."""
+        if len(self.verified_history) < 2:
+            return None
+        last_act = str(self.verified_history[-1].get("action", ""))
+        if not (last_act.startswith("move:") or last_act.startswith("sprint:")):
+            return None
+        prev_obs = self.verified_history[-2].get("obs")
+        if isinstance(prev_obs, Mapping) and prev_obs.get("node") is not None:
+            return str(prev_obs["node"])
+        return None
+
     def to_dict(self) -> Dict[str, Any]:
         """Return a JSON-serializable view with verified state separated from unverified notes."""
         return {
