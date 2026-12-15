@@ -2,14 +2,57 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional, Protocol
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Protocol
 
 from antelligence.kernel.canonical import content_hash, plain
+
+_SECRET_PATTERNS = (
+    re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]{8,}", re.IGNORECASE),
+    re.compile(r"\b(?:sk|rk|pk|rpa|ghp|gho|ghu|ghs|xoxb|xoxp)-[A-Za-z0-9_\-]{8,}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}\b"),
+    re.compile(r"\b\d{6,}:[A-Za-z0-9_\-]{20,}\b"),
+)
+
+
+def redact(text: str, extra_secrets: Iterable[str] = ()) -> str:
+    """Scrub secret tokens and bearer credentials from log or error text."""
+    cleaned = str(text)
+    for secret in extra_secrets:
+        if secret and len(secret) >= 8:
+            cleaned = cleaned.replace(secret, "[REDACTED]")
+    cleaned = _SECRET_PATTERNS[0].sub(r"\1[REDACTED]", cleaned)
+    for pat in _SECRET_PATTERNS[1:]:
+        cleaned = pat.sub("[REDACTED]", cleaned)
+    return cleaned
 
 
 class ProviderError(RuntimeError):
     """The provider failed or returned something we refuse to trust."""
+
+
+class ProviderTruncated(ProviderError):
+    """Generation terminated before stop (e.g. max_tokens); carries honest token/latency accounting."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        model: str = "",
+        prompt_tokens: int = 0,
+        completion_tokens: int = 0,
+        finish_reason: str = "length",
+        elapsed_s: float = 0.0,
+        content: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.model = model
+        self.prompt_tokens = int(prompt_tokens)
+        self.completion_tokens = int(completion_tokens)
+        self.finish_reason = finish_reason
+        self.elapsed_s = float(elapsed_s)
+        self.content = content
 
 
 class BudgetExceeded(ProviderError):

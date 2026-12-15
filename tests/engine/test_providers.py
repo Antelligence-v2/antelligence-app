@@ -12,6 +12,8 @@ from antelligence.providers import (
     FakeProvider,
     OpenAICompatProvider,
     ProviderError,
+    ProviderTruncated,
+    redact,
 )
 
 
@@ -159,3 +161,25 @@ def test_budget_counts_in_flight_calls():
     assert sum(isinstance(r, BudgetExceeded) for r in results) == 2
     usage = budget.usage.to_dict()
     assert usage["calls"] == 2 and usage["by_model"]["m1"]["calls"] == 2
+
+
+def test_provider_truncated_carries_honest_billing_and_redact():
+    p, _ = provider(lambda r: reply(content="partial", finish="length", usage={"prompt_tokens": 11, "completion_tokens": 64}), api_key="sk-secretkey123456")
+    budget = Budgeted(p, max_calls=5, max_tokens=500)
+    with pytest.raises(ProviderTruncated) as exc_info:
+        run(budget.complete(req()))
+    exc = exc_info.value
+    assert exc.prompt_tokens == 11
+    assert exc.completion_tokens == 64
+    assert exc.finish_reason == "length"
+    assert exc.content == "partial"
+    assert budget.usage.failed_calls == 1
+    assert budget.usage.prompt_tokens == 11
+    assert budget.usage.completion_tokens == 64
+
+    p_err, _ = provider(lambda r: httpx.Response(401, text="bad Bearer sk-secretkey123456"), api_key="sk-secretkey123456")
+    with pytest.raises(ProviderError) as auth_exc:
+        run(p_err.complete(req()))
+    assert "sk-secretkey123456" not in str(auth_exc.value)
+    assert "[REDACTED]" in str(auth_exc.value)
+    assert redact("Authorization: Bearer tok_abcdef12345") == "Authorization: Bearer [REDACTED]"

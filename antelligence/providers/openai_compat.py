@@ -15,7 +15,7 @@ from typing import Any, Dict, FrozenSet, Iterable, Optional
 
 import httpx
 
-from antelligence.providers.base import ChatRequest, ChatResponse, ProviderError
+from antelligence.providers.base import ChatRequest, ChatResponse, ProviderError, ProviderTruncated, redact
 
 MAX_RESPONSE_BYTES = 2_000_000
 
@@ -65,10 +65,12 @@ class OpenAICompatProvider:
                                              transport=self._transport) as client:
                     response = await client.post(f"{self.base_url}/chat/completions", json=body, headers=headers)
             except httpx.HTTPError as exc:
-                raise ProviderError(f"transport error: {type(exc).__name__}: {exc}") from exc
+                secrets = (self._api_key,) if self._api_key else ()
+                raise ProviderError(f"transport error: {type(exc).__name__}: {redact(str(exc), secrets)}") from exc
             elapsed = time.monotonic() - start
+        secrets = (self._api_key,) if self._api_key else ()
         if response.status_code != 200:
-            raise ProviderError(f"HTTP {response.status_code}: {response.text[:200]}")
+            raise ProviderError(f"HTTP {response.status_code}: {redact(response.text[:200], secrets)}")
         if len(response.content) > MAX_RESPONSE_BYTES:
             raise ProviderError("response exceeds size limit")
         try:
@@ -82,14 +84,22 @@ class OpenAICompatProvider:
         served = data.get("model") or ""
         if self.require_model_match and served != request.model:
             raise ProviderError(f"served model {served!r} differs from requested {request.model!r}")
-        finish = choice.get("finish_reason") or "unknown"
-        if self.require_stop and finish != "stop":
-            raise ProviderError(f"generation did not finish normally ({finish})")
-        if not isinstance(content, str):
-            raise ProviderError("missing message content")
         for value in (prompt_tokens, completion_tokens):
             if type(value) is not int or value < 0:
                 raise ProviderError("token usage missing or invalid")
+        finish = choice.get("finish_reason") or "unknown"
+        if self.require_stop and finish != "stop":
+            raise ProviderTruncated(
+                f"generation did not finish normally ({finish})",
+                model=served or request.model,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                finish_reason=finish,
+                elapsed_s=elapsed,
+                content=content if isinstance(content, str) else "",
+            )
+        if not isinstance(content, str):
+            raise ProviderError("missing message content")
         return ChatResponse(content=content, model=served or request.model, request_hash=request.request_hash,
                             prompt_tokens=prompt_tokens, completion_tokens=completion_tokens, finish_reason=finish,
                             response_id=data.get("id"), elapsed_s=elapsed,

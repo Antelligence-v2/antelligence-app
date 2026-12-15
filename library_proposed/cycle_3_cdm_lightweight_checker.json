@@ -1,0 +1,11 @@
+{
+  "cycle": 3,
+  "entry_id": "c3-cdm-lightweight-checker",
+  "tag": "verified",
+  "verified": true,
+  "provenance_sha256": "7664e12361ce364a4660216c785bca2332aa58da4cb3df062dfd424456da5900",
+  "l0_audit_sha256": "2bfc31c989a6fcbcb1dda5ad778cb632501a916770f819e764e4efd21f121114",
+  "diff_sha256": "ae030d43375d01a98963690699e4a4c1a970dc906ea7b9c1824fefa71db74c",
+  "content": "CuratedRealTriageAdapter (cand2_cdm_shuffled): seeded per-task CDMWrapper option shuffling + compact 4-key JSON schema notice + lightweight label-only Checker (format_checker_input/parse_checker_output) achieves 4/4 unanimous blind quorum promotion: improves weekly_val Week 2 accuracy (0.875->0.9375) and dev Maker accuracy (0.750->0.875, format_ok 0.9375->1.000) while cutting tokens to 0.759x (dev) / 0.840x (weekly_val) without prompt bloat.",
+  "source_path": "library_proposed/cycle_3_cdm_lightweight_checker.json"
+}
