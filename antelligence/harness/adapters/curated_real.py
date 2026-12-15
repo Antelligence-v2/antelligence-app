@@ -247,6 +247,15 @@ class TFIDFBaseline:
         )
 
 
+INTENT_MICRO_GLOSS = (
+    "Labels: bug=broken code/crash; feature_enhancement=new/changed feature; "
+    "documentation=docs/guides/changelog/release notes; "
+    "question_support=question/help/decision (e.g. Should/How?); "
+    "build_ci_packaging=CI/build/deps/packaging/repo-workflow; "
+    "performance=speed/memory; security=vuln/auth/compliance; other=misc/admin."
+)
+
+
 class CuratedRealTriageAdapter:
     """``TaskAdapter`` for GitHub Issue Triage (K=8 closed labels + verbatim evidence span)."""
 
@@ -259,12 +268,16 @@ class CuratedRealTriageAdapter:
         boundary_cue: bool = False,
         shuffle_options: bool = True,
         cdm_seed: int = 2026,
+        intent_gloss: bool = True,
+        reverse_checker_options: bool = True,
     ) -> None:
         self.labels = tuple(labels)
         self.compact_schema = compact_schema
         self.boundary_cue = boundary_cue
         self.shuffle_options = shuffle_options
         self.cdm_seed = cdm_seed
+        self.intent_gloss = intent_gloss
+        self.reverse_checker_options = reverse_checker_options
         self.cdm: Optional[CDMWrapper] = None
         if shuffle_options:
             try:
@@ -293,6 +306,14 @@ class CuratedRealTriageAdapter:
             if self.boundary_cue
             else ""
         )
+        if self.intent_gloss:
+            return (
+                f'Return JSON {{"label","confidence","evidence_span","rationale"}} only. '
+                f"label in {labels_list}; evidence_span=verbatim substring (>=12 chars); rationale<=8 words.{cue}\n"
+                f"{INTENT_MICRO_GLOSS}\n\n"
+                f"Title: {task.payload.get('title', '')}\n"
+                f"Body: {task.payload.get('body', '')}"
+            )
         return (
             f'Return JSON {{"label","confidence","evidence_span","rationale"}}. '
             f"label in {labels_list}; evidence_span=verbatim substring (>=12 chars).{cue}\n\n"
@@ -302,9 +323,33 @@ class CuratedRealTriageAdapter:
 
     def format_checker_input(self, task: Task) -> str:
         """Compact label-only prompt for independent cross-family Checker verification."""
-        labels_list = list(self._ordered_labels(task))
+        ordered = self._ordered_labels(task)
+        labels_list = list(reversed(ordered)) if self.reverse_checker_options else list(ordered)
+        lead = "Classify primary intent into one label in" if self.reverse_checker_options else "Classify into one label in"
         return (
-            f'Classify into one label in {labels_list}. Return JSON {{"label":"<label>"}} only.\n\n'
+            f'{lead} {labels_list}. Return JSON {{"label":"<label>"}} only.\n\n'
+            f"Title: {task.payload.get('title', '')}\n"
+            f"Body: {task.payload.get('body', '')}"
+        )
+
+    def format_frontier_input(
+        self,
+        task: Task,
+        *,
+        maker_label: Optional[str] = None,
+        checker_label: Optional[str] = None,
+    ) -> str:
+        """Arbiter prompt for Frontier escalation after Maker/Checker disagreement."""
+        labels_list = list(self._ordered_labels(task))
+        disagree = (
+            f"\nPrior candidates disagreed (maker={maker_label}, checker={checker_label}); classify by primary intent."
+            if (maker_label is not None or checker_label is not None)
+            else ""
+        )
+        return (
+            f'Return JSON {{"label","confidence","evidence_span","rationale"}} only. '
+            f"label in {labels_list}; evidence_span=verbatim substring (>=12 chars); rationale<=8 words.\n"
+            f"{INTENT_MICRO_GLOSS}{disagree}\n\n"
             f"Title: {task.payload.get('title', '')}\n"
             f"Body: {task.payload.get('body', '')}"
         )

@@ -306,6 +306,23 @@ def test_curated_real_cdm_shuffle_compact_schema_and_lightweight_checker():
     assert bad_art.answer is None
 
     # Opt-out flags preserve legacy behavior when explicitly disabled
-    legacy = CuratedRealTriageAdapter(compact_schema=False, boundary_cue=False, shuffle_options=False)
+    legacy = CuratedRealTriageAdapter(
+        compact_schema=False,
+        boundary_cue=False,
+        shuffle_options=False,
+        intent_gloss=False,
+        reverse_checker_options=False,
+    )
     assert legacy.cdm is None
     assert "Classify this GitHub issue into one of" in legacy.format_input(t1)
+
+    # Cycle 8 intent micro-gloss, rationale cap, reversed Checker option order, and Frontier arbiter
+    assert "rationale<=8 words" in p1a
+    assert "question_support=" in p1a
+    assert list(reversed(adapter._ordered_labels(t1))) == list(
+        reversed(CuratedRealTriageAdapter(reverse_checker_options=False)._ordered_labels(t1))
+    )
+    assert str(list(reversed(adapter._ordered_labels(t1)))) in chk_prompt
+    front_prompt = adapter.format_frontier_input(t1, maker_label="other", checker_label="build_ci_packaging")
+    assert "maker=other, checker=build_ci_packaging" in front_prompt
+    assert "question_support=" in front_prompt
