@@ -17,7 +17,15 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Union
 
 from antelligence.kernel.canonical import canonical_json
-from antelligence.providers.base import BudgetExceeded, ChatRequest, ChatResponse, Provider, ProviderError, Usage
+from antelligence.providers.base import (
+    BudgetExceeded,
+    ChatRequest,
+    ChatResponse,
+    Provider,
+    ProviderError,
+    ProviderTruncated,
+    Usage,
+)
 
 Responder = Callable[[ChatRequest], Union[str, ChatResponse]]
 
@@ -136,6 +144,16 @@ class Budgeted:
         self._reserved_tokens += reservation
         try:
             response = await self.inner.complete(request)
+        except ProviderTruncated as exc:
+            self.usage.failed_calls += 1
+            self.usage.prompt_tokens += exc.prompt_tokens
+            self.usage.completion_tokens += exc.completion_tokens
+            self.usage.elapsed_s += exc.elapsed_s
+            model_key = exc.model or request.model
+            row = self.usage.by_model.setdefault(model_key, {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
+            row["prompt_tokens"] += exc.prompt_tokens
+            row["completion_tokens"] += exc.completion_tokens
+            raise
         except Exception:
             self.usage.failed_calls += 1
             raise

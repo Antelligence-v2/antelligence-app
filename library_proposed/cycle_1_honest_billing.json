@@ -1,0 +1,10 @@
+{
+  "cycle": 1,
+  "entry_id": "c1-honest-truncated-billing",
+  "tag": "verified",
+  "verified": true,
+  "provenance_sha256": "0c6743ede5fe6aed572f6c505ed8bcede20950f464322a7a7de5819573550375",
+  "diff_sha256": "d13ae0963608b794a5e48fef51842193a0302550d9d71fe5d71f0d83da7bc3fe",
+  "content": "Enforce ProviderTruncated token and latency accounting in OpenAICompatProvider, Budgeted, and scheduler.execute; scrub credentials via antelligence.providers.redact; extract fenced/prose JSON consistently via extract_json_object. Provision Nous reasoning models with max_tokens >= 1500 to avoid cap_hit loops.",
+  "source_path": "library_proposed/cycle_1_honest_billing.json"
+}
